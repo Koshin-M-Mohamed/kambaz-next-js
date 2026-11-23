@@ -3,18 +3,49 @@
 import { useState } from "react";
 import { redirect, useRouter } from "next/navigation";
 import { useAccountContext, type User } from "../AccountContext";
+import * as client from "../client";
+
+type ProfileDraft = User & { dob?: string };
 
 export default function Profile() {
   const { currentUser, setCurrentUser } = useAccountContext();
-  const [profile, setProfile] = useState<User | null>(currentUser);
-  const [dob, setDob] = useState("2000-01-01");
+  const [profile, setProfile] = useState<ProfileDraft | null>(currentUser);
+  const [error, setError] = useState("");
+  const [pending, setPending] = useState(false);
   const router = useRouter();
 
   if (!currentUser || !profile) redirect("/account/signin");
 
-  const signout = () => {
-    setCurrentUser(null);
-    router.push("/account/signin");
+  const updateProfile = async () => {
+    if (!profile) return;
+    setError("");
+    setPending(true);
+    try {
+      const user = await client.updateUser(profile);
+      if (!user) {
+        setError("Unable to save profile.");
+        return;
+      }
+      setCurrentUser(user);
+    } catch {
+      setError("Unable to save profile.");
+    } finally {
+      setPending(false);
+    }
+  };
+
+  const signout = async () => {
+    setError("");
+    setPending(true);
+    try {
+      await client.signout();
+      setCurrentUser(null);
+      router.push("/account/signin");
+    } catch {
+      setError("Unable to sign out.");
+    } finally {
+      setPending(false);
+    }
   };
 
   return (
@@ -55,8 +86,8 @@ export default function Profile() {
       />
 
       <input
-        value={dob}
-        onChange={(e) => setDob(e.target.value)}
+        value={profile.dob ?? "2000-01-01"}
+        onChange={(e) => setProfile({ ...profile, dob: e.target.value })}
         type="date"
         id="wd-dob"
         className="mb-2 w-full rounded border border-neutral-300 px-3 py-2"
@@ -83,9 +114,22 @@ export default function Profile() {
         <option value="TA">TA</option>
       </select>
 
+      {error && <p role="alert">{error}</p>}
+
+      <button
+        type="button"
+        onClick={updateProfile}
+        disabled={pending}
+        id="wd-update-profile-btn"
+        className="mb-2 block w-full rounded bg-blue-600 px-3 py-2 text-center text-white"
+      >
+        Save
+      </button>
+
       <button
         type="button"
         onClick={signout}
+        disabled={pending}
         id="wd-signout-btn"
         className="block w-full rounded bg-red-600 px-3 py-2 text-center text-white no-underline"
       >

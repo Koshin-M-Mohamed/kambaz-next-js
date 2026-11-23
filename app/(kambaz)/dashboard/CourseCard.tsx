@@ -1,22 +1,20 @@
 import Link from "next/link";
 import Image from "next/image";
-import { useCoursesStore, type Course } from "../store/coursesStore";
-import { useEnrollmentsStore } from "../store/enrollmentsStore";
+import type { Course } from "../store/coursesStore";
 
 export default function CourseCard({
   course,
   onEdit,
-  currentUserId,
-  isEnrolled,
+  onDelete,
+  actionsDisabled,
+  enrollment,
 }: {
   course: Course;
   onEdit: () => void;
-  currentUserId: string | null;
-  isEnrolled: boolean;
+  onDelete: () => void;
+  actionsDisabled: boolean;
+  enrollment?: { isEnrolled: boolean; onToggle: () => void };
 }) {
-  const deleteCourse = useCoursesStore((state) => state.deleteCourse);
-  const enroll = useEnrollmentsStore((state) => state.enroll);
-  const unenroll = useEnrollmentsStore((state) => state.unenroll);
   return (
     <div className="wd-dashboard-course w-[300px] max-w-full overflow-hidden rounded-lg border border-neutral-200 bg-white shadow-sm">
       <Link
@@ -57,40 +55,30 @@ export default function CourseCard({
           <button
             type="button"
             id="wd-delete-course-click"
+            disabled={actionsDisabled}
             className="ms-2 inline-flex items-center justify-center rounded bg-red-600 px-3 py-1.5 text-sm font-medium text-white"
             onClick={(event) => {
               event.preventDefault();
-              deleteCourse(course._id);
+              onDelete();
             }}
           >
             Delete
           </button>
-          {currentUserId && (
-            isEnrolled ? (
-              <button
-                type="button"
-                className="ms-2 rounded bg-red-600 px-3 py-1.5 text-sm font-medium text-white"
-                id={`wd-unenroll-course-${course._id}`}
-                onClick={(event) => {
-                  event.preventDefault();
-                  unenroll(currentUserId, course._id);
-                }}
-              >
-                Unenroll
-              </button>
-            ) : (
-              <button
-                type="button"
-                className="ms-2 rounded bg-green-600 px-3 py-1.5 text-sm font-medium text-white"
-                id={`wd-enroll-course-${course._id}`}
-                onClick={(event) => {
-                  event.preventDefault();
-                  enroll(currentUserId, course._id);
-                }}
-              >
-                Enroll
-              </button>
-            )
+          {enrollment && (
+            <button
+              type="button"
+              id={`wd-${enrollment.isEnrolled ? "unenroll" : "enroll"}-course-${course._id}`}
+              className={enrollment.isEnrolled
+                ? "ms-2 rounded bg-red-600 px-3 py-1.5 text-sm font-medium text-white"
+                : "ms-2 rounded bg-green-600 px-3 py-1.5 text-sm font-medium text-white"}
+              disabled={actionsDisabled}
+              onClick={(event) => {
+                event.preventDefault();
+                enrollment.onToggle();
+              }}
+            >
+              {enrollment.isEnrolled ? "Unenroll" : "Enroll"}
+            </button>
           )}
         </div>
       </Link>

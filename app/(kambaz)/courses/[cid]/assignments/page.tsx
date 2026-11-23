@@ -1,18 +1,64 @@
 "use client";
 
+import { useEffect, useRef, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { FaPlus, FaSearch } from "react-icons/fa";
 import AssignmentItem from "./AssignmentItem";
 import { useAssignmentsStore } from "../../../store/assignmentsStore";
+import * as client from "../../client";
 
 export default function Assignments() {
   const { cid } = useParams();
   const courseId = typeof cid === "string" ? cid : "";
+  return courseId ? <CourseAssignments key={courseId} courseId={courseId} /> : null;
+}
+
+function CourseAssignments({ courseId }: { courseId: string }) {
   const router = useRouter();
   const assignments = useAssignmentsStore((state) => state.assignments);
-  const courseAssignments = assignments.filter(
-    (assignment) => assignment.course === courseId,
-  );
+  const setAssignments = useAssignmentsStore((state) => state.setAssignments);
+  const deleteAssignment = useAssignmentsStore((state) => state.deleteAssignment);
+  const [loaded, setLoaded] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const [error, setError] = useState("");
+  const active = useRef(false);
+  const deletingRef = useRef(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    active.current = true;
+    client.findAssignmentsForCourse(courseId).then(
+      (courseAssignments) => {
+        if (cancelled) return;
+        setAssignments(courseAssignments);
+        setLoaded(true);
+      },
+      () => {
+        if (!cancelled) setError("Unable to load assignments.");
+      },
+    );
+    return () => {
+      cancelled = true;
+      active.current = false;
+    };
+  }, [courseId, setAssignments]);
+
+  async function onDeleteAssignment(assignmentId: string) {
+    if (deletingRef.current) return;
+    deletingRef.current = true;
+    setDeleting(true);
+    setError("");
+    try {
+      await client.deleteAssignment(assignmentId);
+      if (active.current) deleteAssignment(assignmentId);
+    } catch {
+      if (active.current) setError("Unable to delete the assignment.");
+    } finally {
+      deletingRef.current = false;
+      if (active.current) setDeleting(false);
+    }
+  }
+
   return (
     <div id="wd-assignments">
       <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
@@ -54,14 +100,17 @@ export default function Assignments() {
           <FaPlus />
         </button>
       </h3>
+      {error && <p role="alert">{error}</p>}
       <ul id="wd-assignment-list" className="m-0 list-none p-0">
-        {courseAssignments.map((assignment) => (
+        {loaded && assignments.map((assignment) => (
           <AssignmentItem
             key={assignment._id}
             cid={courseId}
             aid={assignment._id}
             title={assignment.title}
             details={`Multiple Modules | Not available until ${assignment.available} | Due ${assignment.due} | ${assignment.points} pts`}
+            onDelete={() => onDeleteAssignment(assignment._id)}
+            deleting={deleting}
           />
         ))}
       </ul>

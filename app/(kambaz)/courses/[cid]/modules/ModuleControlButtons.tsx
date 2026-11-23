@@ -9,13 +9,11 @@ import { useModulesStore } from "../../../store/modulesStore";
 
 export default function ModuleControlButtons({
   moduleId,
+  onRemoveModule,
 }: {
   moduleId: string;
+  onRemoveModule: (moduleId: string) => void;
 }) {
-  const deleteModule = useModulesStore(
-    (state) => state.deleteModule
-  );
-
   const editModule = useModulesStore(
     (state) => state.editModule
   );
@@ -30,7 +28,7 @@ export default function ModuleControlButtons({
 
       <FaTrash
         className="cursor-pointer text-red-600"
-        onClick={() => deleteModule(moduleId)}
+        onClick={() => onRemoveModule(moduleId)}
         title="Delete module"
       />
 

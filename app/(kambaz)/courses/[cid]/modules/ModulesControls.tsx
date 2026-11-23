@@ -1,6 +1,12 @@
 import ModuleEditor from "./ModuleEditor";
 
-export default function ModulesControls() {
+export default function ModulesControls({
+  onAddModule,
+  disabled,
+}: {
+  onAddModule: (name: string) => Promise<boolean>;
+  disabled: boolean;
+}) {
   return (
     <div
       id="wd-modules-controls"
@@ -32,7 +38,7 @@ export default function ModulesControls() {
         </option>
       </select>
 
-      <ModuleEditor />
+      <ModuleEditor onAddModule={onAddModule} disabled={disabled} />
     </div>
   );
 }

@@ -1,11 +1,12 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { notFound, useParams, useRouter } from "next/navigation";
 import {
   useAssignmentsStore,
   type Assignment,
 } from "../../../../store/assignmentsStore";
+import * as client from "../../../client";
 
 export default function AssignmentEditor() {
   const { cid, aid } = useParams();
@@ -13,7 +14,7 @@ export default function AssignmentEditor() {
   const assignmentId = typeof aid === "string" ? aid : "";
 
   return (
-    <AssignmentForm
+    <AssignmentFormLoader
       key={`${courseId}/${assignmentId}`}
       courseId={courseId}
       assignmentId={assignmentId}
@@ -21,23 +22,54 @@ export default function AssignmentEditor() {
   );
 }
 
-function AssignmentForm({
+function AssignmentFormLoader({
   courseId,
   assignmentId,
 }: {
   courseId: string;
   assignmentId: string;
 }) {
+  const setAssignments = useAssignmentsStore((state) => state.setAssignments);
+  const [existing, setExisting] = useState<Assignment | null>();
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    let active = true;
+    client.findAssignmentsForCourse(courseId).then(
+      (assignments) => {
+        if (!active) return;
+        setAssignments(assignments);
+        setExisting(assignments.find((assignment) => assignment._id === assignmentId) ?? null);
+      },
+      () => {
+        if (active) setError("Unable to load the assignment.");
+      },
+    );
+    return () => { active = false; };
+  }, [assignmentId, courseId, setAssignments]);
+
+  if (error) return <p role="alert">{error}</p>;
+  if (existing === undefined) return null;
+  if (!existing && assignmentId !== "new") notFound();
+
+  return <AssignmentForm courseId={courseId} assignmentId={assignmentId} existing={existing} />;
+}
+
+function AssignmentForm({
+  courseId,
+  assignmentId,
+  existing,
+}: {
+  courseId: string;
+  assignmentId: string;
+  existing: Assignment | null;
+}) {
   const router = useRouter();
-  const assignments = useAssignmentsStore((state) => state.assignments);
   const addAssignment = useAssignmentsStore((state) => state.addAssignment);
   const updateAssignment = useAssignmentsStore((state) => state.updateAssignment);
   const isNew = assignmentId === "new";
-  const existingAssignment = assignments.find(
-    (a) => a._id === assignmentId && a.course === courseId
-  );
-  const [assignment, setAssignment] = useState<Assignment & { until?: string }>(
-    existingAssignment ?? {
+  const [assignment, setAssignment] = useState<Assignment>(
+    existing ?? {
       _id: "new",
       title: "New Assignment",
       description: "New Assignment Description",
@@ -49,15 +81,44 @@ function AssignmentForm({
     }
   );
 
-  if (!isNew && !existingAssignment) notFound();
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState("");
+  const active = useRef(false);
+  const saving = useRef(false);
+  const assignmentsPath = `/courses/${courseId}/assignments`;
 
-  const save = () => {
-    if (isNew) {
-      addAssignment({ ...assignment, course: courseId });
-    } else {
-      updateAssignment(assignment);
+  useEffect(() => {
+    active.current = true;
+    return () => { active.current = false; };
+  }, []);
+
+  function updateOnlineEntryOption(option: keyof NonNullable<Assignment["onlineEntryOptions"]>, checked: boolean) {
+    setAssignment({
+      ...assignment,
+      onlineEntryOptions: { ...assignment.onlineEntryOptions, [option]: checked },
+    });
+  }
+
+  const save = async () => {
+    if (saving.current) return;
+    saving.current = true;
+    setPending(true);
+    setError("");
+    try {
+      const { _id, course, ...fields } = assignment;
+      const saved = isNew
+        ? await client.createAssignmentForCourse(courseId, fields)
+        : await client.updateAssignment({ ...fields, _id, course });
+      if (!active.current) return;
+      if (isNew) addAssignment(saved);
+      else updateAssignment(saved);
+      router.push(assignmentsPath);
+    } catch {
+      if (active.current) setError("Unable to save the assignment.");
+    } finally {
+      saving.current = false;
+      if (active.current) setPending(false);
     }
-    router.push(`/courses/${courseId}/assignments`);
   };
 
   return (
@@ -122,6 +183,8 @@ function AssignmentForm({
 
         <select
           id="wd-group"
+          value={assignment.group ?? "ASSIGNMENTS"}
+          onChange={(e) => setAssignment({ ...assignment, group: e.target.value })}
           className="w-full rounded border border-neutral-300 bg-white px-3 py-2"
         >
           <option value="ASSIGNMENTS">ASSIGNMENTS</option>
@@ -141,6 +204,8 @@ function AssignmentForm({
 
         <select
           id="wd-display-grade-as"
+          value={assignment.displayGradeAs ?? "Letter Grade"}
+          onChange={(e) => setAssignment({ ...assignment, displayGradeAs: e.target.value })}
           className="w-full rounded border border-neutral-300 bg-white px-3 py-2"
         >
           <option value="Letter Grade">Letter Grade</option>
@@ -158,6 +223,8 @@ function AssignmentForm({
 
         <select
           id="wd-submission-type"
+          value={assignment.submissionType ?? "Online"}
+          onChange={(e) => setAssignment({ ...assignment, submissionType: e.target.value })}
           className="w-full rounded border border-neutral-300 bg-white px-3 py-2"
         >
           <option value="Online">Online</option>
@@ -169,27 +236,42 @@ function AssignmentForm({
         <h3 className="mb-3 font-semibold">Online Entry Options</h3>
 
         <div className="mb-2 flex items-center gap-2">
-          <input type="checkbox" id="wd-text-entry" />
+          <input type="checkbox" id="wd-text-entry"
+            checked={assignment.onlineEntryOptions?.textEntry ?? false}
+            onChange={(e) => updateOnlineEntryOption("textEntry", e.target.checked)}
+          />
           <label htmlFor="wd-text-entry">Text Entry</label>
         </div>
 
         <div className="mb-2 flex items-center gap-2">
-          <input type="checkbox" id="wd-website-url" />
+          <input type="checkbox" id="wd-website-url"
+            checked={assignment.onlineEntryOptions?.websiteUrl ?? false}
+            onChange={(e) => updateOnlineEntryOption("websiteUrl", e.target.checked)}
+          />
           <label htmlFor="wd-website-url">Website URL</label>
         </div>
 
         <div className="mb-2 flex items-center gap-2">
-          <input type="checkbox" id="wd-media-recordings" />
+          <input type="checkbox" id="wd-media-recordings"
+            checked={assignment.onlineEntryOptions?.mediaRecordings ?? false}
+            onChange={(e) => updateOnlineEntryOption("mediaRecordings", e.target.checked)}
+          />
           <label htmlFor="wd-media-recordings">Media Recordings</label>
         </div>
 
         <div className="mb-2 flex items-center gap-2">
-          <input type="checkbox" id="wd-student-annotation" />
+          <input type="checkbox" id="wd-student-annotation"
+            checked={assignment.onlineEntryOptions?.studentAnnotation ?? false}
+            onChange={(e) => updateOnlineEntryOption("studentAnnotation", e.target.checked)}
+          />
           <label htmlFor="wd-student-annotation">Student Annotation</label>
         </div>
 
         <div className="flex items-center gap-2">
-          <input type="checkbox" id="wd-file-upload" />
+          <input type="checkbox" id="wd-file-upload"
+            checked={assignment.onlineEntryOptions?.fileUpload ?? false}
+            onChange={(e) => updateOnlineEntryOption("fileUpload", e.target.checked)}
+          />
           <label htmlFor="wd-file-upload">File Upload</label>
         </div>
       </div>
@@ -204,6 +286,8 @@ function AssignmentForm({
 
         <input
           id="wd-assign-to"
+          value={assignment.assignTo ?? ""}
+          onChange={(e) => setAssignment({ ...assignment, assignTo: e.target.value })}
           className="w-full rounded border border-neutral-300 px-3 py-2"
         />
       </div>
@@ -269,15 +353,19 @@ function AssignmentForm({
 
         <textarea
           id="wd-ai-editor-notes"
+          value={assignment.notes ?? ""}
+          onChange={(e) => setAssignment({ ...assignment, notes: e.target.value })}
           className="min-h-[160px] w-full rounded border border-neutral-300 px-3 py-2"
         />
       </div>
 
+      {error && <p role="alert">{error}</p>}
       <div className="flex justify-end gap-2 border-t border-neutral-200 pt-4">
         <button
           id="wd-cancel"
           type="button"
-          onClick={() => router.push(`/courses/${courseId}/assignments`)}
+          onClick={() => router.push(assignmentsPath)}
+          disabled={pending}
           className="rounded border border-neutral-300 bg-white px-4 py-2 text-sm text-neutral-700 no-underline"
         >
           Cancel
@@ -287,6 +375,7 @@ function AssignmentForm({
           id="wd-save"
           type="button"
           onClick={save}
+          disabled={pending}
           className="rounded bg-red-600 px-4 py-2 text-sm font-medium text-white no-underline"
         >
           Save

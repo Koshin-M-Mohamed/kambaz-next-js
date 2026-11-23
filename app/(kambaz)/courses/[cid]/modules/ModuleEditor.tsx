@@ -1,17 +1,22 @@
 import { useState } from "react";
 import { FaPlus } from "react-icons/fa";
-import { useParams } from "next/navigation";
-import { useModulesStore } from "../../../store/modulesStore";
 
-export default function ModuleEditor() {
-  const { cid } = useParams();
+export default function ModuleEditor({
+  onAddModule,
+  disabled,
+}: {
+  onAddModule: (name: string) => Promise<boolean>;
+  disabled: boolean;
+}) {
   const [show, setShow] = useState(false);
   const [moduleName, setModuleName] =
     useState("");
 
-  const addModule = useModulesStore(
-    (state) => state.addModule
-  );
+  async function submitModule() {
+    if (!moduleName.trim() || !(await onAddModule(moduleName))) return;
+    setModuleName("");
+    setShow(false);
+  }
 
   return (
     <>
@@ -19,6 +24,7 @@ export default function ModuleEditor() {
         type="button"
         className="inline-flex items-center gap-1 rounded border border-red-600 bg-red-600 px-3 py-1.5 text-sm font-medium text-white"
         id="wd-add-module-btn"
+        disabled={disabled}
         onClick={() => setShow(true)}
       >
         <FaPlus /> Module
@@ -38,6 +44,7 @@ export default function ModuleEditor() {
               <button
                 type="button"
                 onClick={() => setShow(false)}
+                disabled={disabled}
                 className="text-2xl leading-none text-neutral-500"
                 aria-label="Close"
               >
@@ -61,6 +68,7 @@ export default function ModuleEditor() {
               <button
                 type="button"
                 onClick={() => setShow(false)}
+                disabled={disabled}
                 className="rounded border border-neutral-300 bg-white px-3 py-1.5 text-sm"
                 id="wd-add-module-cancel"
               >
@@ -69,16 +77,8 @@ export default function ModuleEditor() {
 
               <button
                 type="button"
-                onClick={() => {
-                  if (!moduleName.trim()) return;
-
-                  addModule({
-                    name: moduleName,
-                    course: String(cid),
-                  });
-                  setModuleName("");
-                  setShow(false);
-                }}
+                onClick={submitModule}
+                disabled={disabled}
                 className="rounded bg-red-600 px-3 py-1.5 text-sm font-medium text-white"
                 id="wd-add-module-submit"
               >

@@ -5,9 +5,9 @@ import { useParams, useRouter } from "next/navigation";
 import { FaAlignJustify } from "react-icons/fa6";
 import CourseNavigation from "./Navigation";
 import Breadcrumb from "./Breadcrumb";
-import { useCoursesStore } from "../../store/coursesStore";
-import { useEnrollmentsStore } from "../../store/enrollmentsStore";
+import type { Course } from "../../store/coursesStore";
 import { useAccountContext } from "../../account/AccountContext";
+import * as client from "../client";
 
 export default function CoursesLayout({
   children,
@@ -16,24 +16,41 @@ export default function CoursesLayout({
 }>) {
   const { cid } = useParams();
   const courseId = typeof cid === "string" ? cid : "";
-  const courses = useCoursesStore((state) => state.courses);
-  const course = courses.find((c) => c._id === courseId);
   const [showCourseNav, setShowCourseNav] = useState(true);
   const { currentUser } = useAccountContext();
-  const enrollments = useEnrollmentsStore((state) => state.enrollments);
+  const [lookup, setLookup] = useState<{
+    user: typeof currentUser;
+    courseId: string;
+    course?: Course;
+    failed?: boolean;
+  }>();
   const router = useRouter();
-  const isEnrolled = currentUser
-    ? enrollments.some(
-        (enrollment) =>
-          enrollment.user === currentUser._id && enrollment.course === courseId
-      )
-    : false;
+  const result = lookup?.user === currentUser && lookup.courseId === courseId ? lookup : undefined;
+  const course = result?.course;
+  const accessDenied = !!currentUser && !!result && !result.failed && !course;
 
   useEffect(() => {
-    if (currentUser && !isEnrolled) router.push("/dashboard");
-  }, [currentUser, isEnrolled, router]);
+    let active = true;
+    const fetchCourses = currentUser ? client.findMyCourses : client.fetchAllCourses;
+    fetchCourses().then(
+      (courses) => {
+        if (active) {
+          setLookup({ user: currentUser, courseId, course: courses.find((c) => c._id === courseId) });
+        }
+      },
+      () => {
+        if (active) setLookup({ user: currentUser, courseId, failed: true });
+      },
+    );
+    return () => { active = false; };
+  }, [courseId, currentUser]);
 
-  if (currentUser && !isEnrolled) return null;
+  useEffect(() => {
+    if (accessDenied) router.push("/dashboard");
+  }, [accessDenied, router]);
+
+  if (!result || accessDenied) return null;
+  if (result.failed) return <p role="alert">Unable to load course.</p>;
 
   return (
     <div id="wd-courses">
