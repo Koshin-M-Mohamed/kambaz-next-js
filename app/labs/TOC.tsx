@@ -83,6 +83,16 @@ export default function TOC() {
           </li>
         );
       })}
+      <li>
+        <a href="https://github.com/Koshin-M-Mohamed/webdev-server">
+          Node Server GitHub Repository
+        </a>
+      </li>
+      <li>
+        <a href="https://webdev-server-k6px.onrender.com">
+          Deployed Render Server
+        </a>
+      </li>
     </ul>
   );
 }
