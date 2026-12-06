@@ -1,32 +1,31 @@
 "use client";
 
+import { useEffect, useState } from "react";
 import { useParams } from "next/navigation";
-import * as db from "../../../../database";
-import { useEnrollmentsStore } from "../../../../store/enrollmentsStore";
-import {
-  emptyUser,
-  useAccountContext,
-  type User,
-} from "../../../../account/AccountContext";
+import type { User } from "../../../../account/users/page";
+import * as client from "../../../client";
 import PeopleTable from "../Table";
 
 export default function CoursePeople() {
-  const { cid } = useParams();
-  const courseId = typeof cid === "string" ? cid : "";
-  const enrollments = useEnrollmentsStore((state) => state.enrollments);
-  const { currentUser } = useAccountContext();
-  const accountUser: User = currentUser ?? emptyUser;
-  const users = accountUser._id && !db.users.some((user) => user._id === accountUser._id)
-    ? [...db.users, accountUser]
-    : db.users;
+  const { cid } = useParams<{ cid: string }>();
+  const courseId = cid ?? "RS101";
+  const [result, setResult] = useState<{ courseId: string; users: User[]; failed?: boolean }>();
+  const [refresh, setRefresh] = useState(0);
 
-  const enrolled = users.filter((usr) =>
-    enrollments.some(
-      (enrollment) =>
-        enrollment.user === usr._id &&
-        enrollment.course === courseId,
-    ),
+  useEffect(() => {
+    let active = true;
+    client.findUsersForCourse(courseId).then(
+      (users) => { if (active) setResult({ courseId, users }); },
+      () => { if (active) setResult({ courseId, users: [], failed: true }); },
+    );
+    return () => { active = false; };
+  }, [courseId, refresh]);
+
+  const current = result?.courseId === courseId ? result : undefined;
+  return (
+    <>
+      {current?.failed && <p role="alert">Unable to load enrolled users.</p>}
+      <PeopleTable users={current?.users} fetchUsers={() => setRefresh((count) => count + 1)} />
+    </>
   );
-
-  return <PeopleTable users={enrolled} />;
 }

@@ -68,7 +68,12 @@ function CourseModules({ courseId }: { courseId: string }) {
   const onRemoveModule = (moduleId: string) =>
     saveChange(() => client.deleteModule(moduleId), () => deleteModule(moduleId));
   const onUpdateModule = (module: client.ModuleUpdate) =>
-    saveChange(() => client.updateModule(module), updateModule);
+    saveChange(() => client.updateModule(module), (saved) => {
+      const current = modules.find((item) => item._id === module._id);
+      if (current && saved.acknowledged && saved.matchedCount > 0) {
+        updateModule({ ...current, ...module, editing: false });
+      }
+    });
 
   return (
     <div>

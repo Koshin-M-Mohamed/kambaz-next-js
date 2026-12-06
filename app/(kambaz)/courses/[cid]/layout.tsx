@@ -30,12 +30,12 @@ export default function CoursesLayout({
   const accessDenied = !!currentUser && !!result && !result.failed && !course;
 
   useEffect(() => {
+    if (!courseId) return;
     let active = true;
-    const fetchCourses = currentUser ? client.findMyCourses : client.fetchAllCourses;
-    fetchCourses().then(
-      (courses) => {
+    client.findCourseById(courseId).then(
+      (course) => {
         if (active) {
-          setLookup({ user: currentUser, courseId, course: courses.find((c) => c._id === courseId) });
+          setLookup({ user: currentUser, courseId, course: course ?? undefined });
         }
       },
       () => {

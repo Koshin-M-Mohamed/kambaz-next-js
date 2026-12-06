@@ -2,6 +2,12 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { serverOrigin } from "./lab6/serverOrigin";
+
+const CHAPTER_5_SERVER = "https://webdev-server-k6px.onrender.com";
+const chapter6Server = serverOrigin?.startsWith("https://") && serverOrigin !== CHAPTER_5_SERVER
+  ? serverOrigin
+  : null;
 
 const LINKS = [
   {
@@ -39,6 +45,12 @@ const LINKS = [
     id: "wd-lab5-link",
     label: "Lab 5",
     match: (p: string) => p.includes("/lab5"),
+  },
+  {
+    href: "/labs/lab6",
+    id: "wd-lab6-link",
+    label: "Lab 6",
+    match: (p: string) => p === "/labs/lab6" || p.startsWith("/labs/lab6/"),
   },
   {
     href: "/",
@@ -89,10 +101,15 @@ export default function TOC() {
         </a>
       </li>
       <li>
-        <a href="https://webdev-server-k6px.onrender.com">
+        <a href={CHAPTER_5_SERVER}>
           Deployed Render Server
         </a>
       </li>
+      {chapter6Server && (
+        <li>
+          <a href={chapter6Server}>Chapter 6 Render Server</a>
+        </li>
+      )}
     </ul>
   );
 }

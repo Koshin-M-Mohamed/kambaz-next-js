@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import CourseCard from "./CourseCard";
 import { useAccountContext } from "../account/AccountContext";
 import * as client from "../courses/client";
@@ -9,19 +9,6 @@ import {
   useCoursesStore,
   type Course,
 } from "../store/coursesStore";
-
-async function fetchCourseLists(signedIn: boolean) {
-  if (!signedIn) {
-    const catalog = await client.fetchAllCourses();
-    return { courses: catalog, catalog };
-  }
-
-  const [courses, catalog] = await Promise.all([
-    client.findMyCourses(),
-    client.fetchAllCourses(),
-  ]);
-  return { courses, catalog };
-}
 
 export default function Dashboard() {
   const { currentUser } = useAccountContext();
@@ -33,15 +20,27 @@ export default function Dashboard() {
     (state) => state.updateCourse
   );
   const [course, setCourse] = useState<Course>(emptyCourse);
-  const [catalog, setCatalog] = useState<Course[]>([]);
+  const [enrolledIds, setEnrolledIds] = useState<string[]>([]);
   const [showAllCourses, setShowAllCourses] = useState(false);
   const [loadedFor, setLoadedFor] = useState<typeof currentUser>();
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
   const courseLoad = useRef<AbortController | null>(null);
   const loaded = loadedFor === currentUser;
-  const visibleCourses = loaded ? (currentUser && showAllCourses ? catalog : courses) : [];
-  const enrolledCourseIds = new Set(courses.map((item) => item._id));
+  const enrolledCourseIds = new Set(enrolledIds);
+  const visibleCourses = loaded
+    ? (currentUser && !showAllCourses ? courses.filter((item) => enrolledCourseIds.has(item._id)) : courses)
+    : [];
+
+  const reload = useCallback(async (signal: AbortSignal) => {
+    const [catalog, mine] = await Promise.all([
+      client.fetchAllCourses(),
+      currentUser ? client.findMyCourses() : Promise.resolve([]),
+    ]);
+    if (signal.aborted) return;
+    setCourses(catalog);
+    setEnrolledIds(mine.map((item) => item._id));
+  }, [currentUser, setCourses]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -49,15 +48,13 @@ export default function Dashboard() {
 
     async function loadCourses() {
       try {
-        const lists = await fetchCourseLists(!!currentUser);
+        await reload(controller.signal);
         if (controller.signal.aborted) return;
-        setCourses(lists.courses);
-        setCatalog(lists.catalog);
         setError("");
       } catch {
         if (controller.signal.aborted) return;
         setCourses([]);
-        setCatalog([]);
+        setEnrolledIds([]);
         setError("Unable to load courses.");
       } finally {
         if (!controller.signal.aborted) {
@@ -69,9 +66,12 @@ export default function Dashboard() {
 
     void loadCourses();
     return () => controller.abort();
-  }, [currentUser, setCourses]);
+  }, [currentUser, reload, setCourses]);
 
-  async function changeCourse<T>(request: () => Promise<T>, apply: (result: T) => void) {
+  async function changeCourse<T>(
+    request: () => Promise<T>,
+    apply: (result: T, signal: AbortSignal) => void | Promise<void>,
+  ) {
     const signal = courseLoad.current?.signal;
     if (!loaded || pending || !signal || signal.aborted) return;
     setPending(true);
@@ -80,12 +80,7 @@ export default function Dashboard() {
     try {
       const result = await request();
       if (signal.aborted) return;
-      apply(result);
-      const lists = await fetchCourseLists(!!currentUser);
-      if (!signal.aborted) {
-        setCourses(lists.courses);
-        setCatalog(lists.catalog);
-      }
+      await apply(result, signal);
     } catch {
       if (!signal.aborted) setError("Unable to complete the course request.");
     } finally {
@@ -93,23 +88,29 @@ export default function Dashboard() {
     }
   }
 
-  const onAddCourse = () => changeCourse(() => client.createCourse(course), addCourse);
-  const onUpdateCourse = () => changeCourse(() => client.updateCourse(course), updateCourse);
+  const onAddCourse = () =>
+    changeCourse(() => client.createCourse(course), async (newCourse, signal) => {
+      addCourse(newCourse);
+      await reload(signal);
+    });
+  const onUpdateCourse = () =>
+    changeCourse(() => client.updateCourse(course), (saved) => {
+      if (saved.acknowledged && saved.matchedCount > 0) updateCourse(course);
+    });
   const onDeleteCourse = (courseId: string) =>
     changeCourse(() => client.deleteCourse(courseId), () => deleteCourse(courseId));
-  function onToggleEnrollment(item: Course, isEnrolled: boolean) {
-    if (isEnrolled) {
-      return changeCourse(
-        () => client.unenrollFromCourse("current", item._id),
-        () => deleteCourse(item._id),
-      );
-    }
 
-    return changeCourse(
-      () => client.enrollIntoCourse("current", item._id),
-      () => addCourse(item),
-    );
-  }
+  const onToggleEnrollment = (courseId: string, enrolled: boolean) => {
+    if (!currentUser) return;
+    const userId = currentUser._id;
+    return changeCourse(async () => {
+      if (enrolled) {
+        await client.unenrollFromCourse(userId, courseId);
+      } else {
+        await client.enrollIntoCourse(userId, courseId);
+      }
+    }, (_result, signal) => reload(signal));
+  };
 
   return (
     <div id="wd-dashboard">
@@ -174,7 +175,7 @@ export default function Dashboard() {
       <input
         type="date"
         className="mb-2 block w-full max-w-xl rounded border border-neutral-300 px-3 py-1.5"
-        value={course.startDate}
+        value={course.startDate?.slice(0, 10) ?? ""}
         onChange={(e) => setCourse({ ...course, startDate: e.target.value })}
         id="wd-my-own-course-start-date"
       />
@@ -194,7 +195,7 @@ export default function Dashboard() {
             actionsDisabled={pending}
             enrollment={currentUser ? {
               isEnrolled: enrolledCourseIds.has(c._id),
-              onToggle: () => onToggleEnrollment(c, enrolledCourseIds.has(c._id)),
+              onToggle: () => onToggleEnrollment(c._id, enrolledCourseIds.has(c._id)),
             } : undefined}
           />
         ))}

@@ -27,7 +27,11 @@ export default function Users() {
   };
 
   useEffect(() => {
-    void fetchUsers();
+    let active = true;
+    void client.findAllUsers().then((initialUsers) => {
+      if (active) setUsers(initialUsers as User[]);
+    });
+    return () => { active = false; };
   }, []);
 
   const filterUsersByRole = async (next: string) => {
